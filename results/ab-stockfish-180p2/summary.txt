@@ -1,0 +1,6 @@
+obscuro-sf vs obscuro-mat: 24 games (0 unscored)
+  obscuro-sf: +13 =4 -7  score 62.5%  Elo +89 [-35, +242] (95%)
+  as white: 8.0/12 (66.7%)
+  as black: 7.0/12 (58.3%)
+  reasons: King capturable [obscuro-mat lost]: 13; King capturable [obscuro-sf lost]: 7; Threefold repetition: 4
+  plies: mean 106.7, max 198

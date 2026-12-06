@@ -1,0 +1,6 @@
+obscuro-mat vs uniform: 6 games (0 unscored)
+  obscuro-mat: +6 =0 -0  score 100.0%  Elo +2400 [+2400, +2400] (95%)
+  as white: 3.0/3 (100.0%)
+  as black: 3.0/3 (100.0%)
+  reasons: King capturable [uniform lost]: 6
+  plies: mean 35.5, max 51

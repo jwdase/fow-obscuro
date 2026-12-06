@@ -1,0 +1,36 @@
+{
+  "a": [
+    "obscuro",
+    "bot/run.sh"
+  ],
+  "b": [
+    "baseline",
+    ".venv/bin/python referee/baseline.py"
+  ],
+  "games": 4,
+  "base": 2.0,
+  "increment": 0.0,
+  "max_plies": 1000,
+  "memory_gb": 4.0,
+  "referee_cpus": [
+    100,
+    228
+  ],
+  "slots": [
+    [
+      [
+        101,
+        229,
+        102,
+        230
+      ],
+      [
+        101,
+        229,
+        102,
+        230
+      ]
+    ]
+  ],
+  "freeze": true
+}

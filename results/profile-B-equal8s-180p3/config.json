@@ -1,0 +1,106 @@
+{
+  "a": [
+    "obscuro",
+    "bot/run.sh"
+  ],
+  "b": [
+    "fowchess",
+    "env PYTHON=/orcd/home/002/jwdase/projects/fow-obscuro/.venv/bin/python bash /home/jwdase/projects/fow-external/fowchess/bot/run.sh --max-time 8.0"
+  ],
+  "games": 24,
+  "base": 180.0,
+  "increment": 3.0,
+  "max_plies": 1000,
+  "memory_gb": 4.0,
+  "referee_cpus": [
+    46,
+    174
+  ],
+  "slots": [
+    [
+      [
+        47,
+        175,
+        79,
+        207
+      ],
+      [
+        47,
+        175,
+        79,
+        207
+      ]
+    ],
+    [
+      [
+        83,
+        211,
+        84,
+        212
+      ],
+      [
+        83,
+        211,
+        84,
+        212
+      ]
+    ],
+    [
+      [
+        85,
+        213,
+        86,
+        214
+      ],
+      [
+        85,
+        213,
+        86,
+        214
+      ]
+    ],
+    [
+      [
+        93,
+        221,
+        95,
+        223
+      ],
+      [
+        93,
+        221,
+        95,
+        223
+      ]
+    ],
+    [
+      [
+        96,
+        224,
+        97,
+        225
+      ],
+      [
+        96,
+        224,
+        97,
+        225
+      ]
+    ],
+    [
+      [
+        98,
+        226,
+        99,
+        227
+      ],
+      [
+        98,
+        226,
+        99,
+        227
+      ]
+    ]
+  ],
+  "freeze": true
+}

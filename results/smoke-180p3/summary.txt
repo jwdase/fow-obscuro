@@ -1,0 +1,6 @@
+obscuro vs baseline: 2 games (0 unscored)
+  obscuro: +2 =0 -0  score 100.0%  Elo +2400 [+2400, +2400] (95%)
+  as white: 1.0/1 (100.0%)
+  as black: 1.0/1 (100.0%)
+  reasons: King capturable [baseline lost]: 2
+  plies: mean 22.5, max 28

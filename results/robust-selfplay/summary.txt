@@ -1,0 +1,6 @@
+obscuro-a vs obscuro-b: 6 games (0 unscored)
+  obscuro-a: +3 =2 -1  score 66.7%  Elo +120 [-94, +576] (95%)
+  as white: 1.5/3 (50.0%)
+  as black: 2.5/3 (83.3%)
+  reasons: King capturable [obscuro-b lost]: 3; Threefold repetition: 2; King capturable [obscuro-a lost]: 1
+  plies: mean 131.0, max 176

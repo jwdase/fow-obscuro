@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# C++ build artifacts
+*.o
+build/
+dist/
+bot/fow_bot
+bot/stockfish
+bot/*.log
+
+# Vendored Stockfish (rebuilt via scripts/setup_stockfish.sh)
+bot/third_party/
+
+# Large / regenerable results
+results/*.log
+
+results/**/games/
+results/*.log

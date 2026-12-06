@@ -1,0 +1,6 @@
+obscuro vs fowchess: 24 games (0 unscored)
+  obscuro: +23 =0 -1  score 95.8%  Elo +545 [+343, +2400] (95%)
+  as white: 11.0/12 (91.7%)
+  as black: 12.0/12 (100.0%)
+  reasons: King capturable [fowchess lost]: 23; King capturable [obscuro lost]: 1
+  plies: mean 58.1, max 132

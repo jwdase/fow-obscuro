@@ -1,0 +1,64 @@
+{
+  "a": [
+    "obscuro-a",
+    "bot/run.sh --eval material"
+  ],
+  "b": [
+    "obscuro-b",
+    "bot/run.sh --eval material"
+  ],
+  "games": 6,
+  "base": 180,
+  "increment": 2,
+  "max_plies": 1000,
+  "memory_gb": 4.0,
+  "referee_cpus": [
+    47,
+    111
+  ],
+  "slots": [
+    [
+      [
+        49,
+        113,
+        51,
+        115
+      ],
+      [
+        49,
+        113,
+        51,
+        115
+      ]
+    ],
+    [
+      [
+        53,
+        117,
+        55,
+        119
+      ],
+      [
+        53,
+        117,
+        55,
+        119
+      ]
+    ],
+    [
+      [
+        57,
+        121,
+        59,
+        123
+      ],
+      [
+        57,
+        121,
+        59,
+        123
+      ]
+    ]
+  ],
+  "freeze": true
+}
