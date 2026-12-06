@@ -121,6 +121,9 @@ Runtime separates normal tracker updates from the read-only observer's work.
 
 ## Streamed history ablation
 
+The completed 200-game, three-seed comparison is recorded in
+[HISTORY_ABLATION.md](HISTORY_ABLATION.md).
+
 `stream_data.py` writes one uint8 board file and a small history/index file per
 game. Candidate buffers are memory-mapped with a bounded game cache. Training
 decodes only sampled negatives; evaluation scores the entire candidate set in
