@@ -86,3 +86,35 @@ Before larger runs: establish tracker coverage versus cap and game depth; test
 history against a current-observation-only baseline; repeat on larger game/time
 holdouts; add checkpoint resumption and sharded data processing. Python-to-C++
 inference export and search integration come after the offline signal is useful.
+
+## Full-game coverage audit
+
+Completed 24-game, two-seed results are in [COVERAGE_AUDIT.md](COVERAGE_AUDIT.md).
+
+`audit.py` replays both perspectives through the unchanged production tracker,
+with two seeds at caps 2,048, 8,192 and 60,000. It includes all decision plies
+through the end of each game, excluding the final terminal frame. An optional
+C++ audit observer compares labels only after each normal update. Labels never
+enter tracker updates or candidate sampling; a test changes all labels and
+checks that candidate sets remain identical.
+
+```sh
+bash training/board_belief/build_candidates.sh
+python3 -m unittest discover -s tests -p 'test_board_belief_audit.py' -v
+python3 -m training.board_belief.audit run --replays data/replays/raw \
+  --out data/coverage-v1/cap-2048 --cap 2048 --seeds 17 31 --workers 2
+# Repeat for cap-8192 and cap-60000, then:
+python3 -m training.board_belief.audit compare --root data/coverage-v1
+```
+
+The CSAIL array script is `audit_csail.sbatch` (three two-core tasks, 8 GiB each,
+45-minute limit). Build/test the bridge in a preceding Slurm job and submit the
+array with an `afterok` dependency to avoid concurrent compilation of one binary.
+Download the bounded replay sample separately before starting the array.
+
+Traces can resume if settings, binary hash, and input hashes match. Stored output
+contains membership, counts, timing, cap/recovery events, and compression sample
+sizes. Candidate arrays are discarded immediately after counting or measuring
+compression. Reported full-corpus gzip sizes are estimates from every tenth own
+decision, exclude histories/metadata, and must not be read as actual disk use.
+Runtime separates normal tracker updates from the read-only observer's work.
