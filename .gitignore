@@ -17,5 +17,10 @@ bot/third_party/
 # Large / regenerable results
 results/*.log
 
+# Offline datasets, models and training logs
+data/
+runs/
+*.pt
+
 results/**/games/
 results/*.log
