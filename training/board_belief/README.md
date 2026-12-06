@@ -118,3 +118,49 @@ sizes. Candidate arrays are discarded immediately after counting or measuring
 compression. Reported full-corpus gzip sizes are estimates from every tenth own
 decision, exclude histories/metadata, and must not be read as actual disk use.
 Runtime separates normal tracker updates from the read-only observer's work.
+
+## Streamed history ablation
+
+`stream_data.py` writes one uint8 board file and a small history/index file per
+game. Candidate buffers are memory-mapped with a bounded game cache. Training
+decodes only sampled negatives; evaluation scores the entire candidate set in
+chunks. Missing targets remain missing. Original JSONL smoke tooling remains
+available for reproducing its recorded results.
+
+```sh
+python -m training.board_belief.stream_data --replays data/replays/raw \
+  --out data/history60k --cap 60000 --workers 4 \
+  --exclude-holdout-config data/board-belief/coverage-3339898/cap-60000/config.json
+python -m training.board_belief.ablation --data data/history60k \
+  --out runs/history-ablation --device cuda --seeds 17 31 47 --epochs 10
+```
+
+The compared inputs are (1) the player's entire causal observation/own-move
+prefix, and (2) only the current observation and player color. Both use the same
+273,145-parameter architecture, tracker candidates, training rows, initial weights
+for each paired seed, negative samples, optimizer settings, and epoch budget.
+Wall time is measured separately: longer history costs additional computation.
+The current-only model still receives the tracker candidate set, which already
+encodes history constraints; this is an encoder-input ablation, not a removal of
+history from the complete bot.
+
+The 24 games inspected in the audit are forced into training. Exact duplicates
+of complete move sequences stay in one split, including duplicates of inspected
+games. Remaining games supply validation and test holdouts. Checkpoints are
+selected by validation NLL, including the untrained initialization as epoch 0.
+Each selected checkpoint is evaluated on test only after training. A paired
+game-group bootstrap keeps all turns, training seeds, and duplicate games
+together; its interval describes this fixed-seed, sampled-game experiment.
+
+`prepare_stream_csail.sbatch` runs tests and CPU preprocessing.
+`check_gpu.py` verifies CUDA forward/backward with both input modes before the
+full comparison. Submit `ablation_csail.sbatch` with an `afterok` dependency and
+`BELIEF_DATASET` set to the frozen dataset directory. It requests one L40S GPU,
+four CPU cores, 8 GiB host memory, and a 20-minute limit. All checkpoints include
+optimizer/RNG state; rerunning the same command resumes from completed epochs.
+Protocol/source mismatches are rejected. Completed model runs are reused.
+
+CUDA determinism uses PyTorch's deterministic-algorithm settings and the cuBLAS
+workspace configuration described in the [PyTorch 2.9 reproducibility notes](https://docs.pytorch.org/docs/2.9/notes/randomness.html).
+Matching seeds does not guarantee identical results across different platforms
+or PyTorch releases; recorded run metadata identifies the actual environment.
