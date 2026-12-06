@@ -182,6 +182,7 @@ def main():
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--max-plies", type=int, default=10000)
     ap.add_argument("--exclude-holdout-config", type=Path)
+    ap.add_argument("--splits", type=Path, help="honor a frozen split map, e.g. from diverse_download")
     ap.add_argument("--min-free-gb", type=float, default=8)
     args = ap.parse_args()
     if not 512 <= args.cap <= 60000 or min(args.workers, args.max_plies) < 1:
@@ -199,6 +200,20 @@ def main():
         if not forced <= set(raw_hashes):
             raise ValueError("inspected games are missing from the input corpus")
     splits, grouping = grouped_splits(replays, args.split_seed, forced)
+    if args.splits:
+        frozen = json.loads(args.splits.read_text())
+        if set(frozen) != set(raw_hashes) or set(frozen.values()) != {"train", "validation", "test"}:
+            raise ValueError("frozen splits must cover exactly the input games and all three partitions")
+        if any(frozen[game] != "train" for game in forced):
+            raise ValueError("an inspected game was assigned to a holdout")
+        for ids in grouping["sequence_groups"].values():
+            if len({frozen[game] for game in ids}) != 1:
+                raise ValueError("duplicate move sequences cross frozen splits")
+        splits = frozen
+        grouping["split_policy"] = "externally frozen"
+        grouping.pop("requested_holdout_games", None)
+        grouping["frozen_split_counts"] = {name: sum(value == name for value in splits.values())
+                                           for name in ("train", "validation", "test")}
     config = {"schema": 2, "format": "per-game-uint8", "cap": args.cap,
               "tracker_seed": args.tracker_seed, "split_seed": args.split_seed,
               "max_plies": args.max_plies, "raw_sha256": raw_hashes, "splits": splits,
