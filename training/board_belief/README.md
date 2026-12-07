@@ -167,3 +167,46 @@ CUDA determinism uses PyTorch's deterministic-algorithm settings and the cuBLAS
 workspace configuration described in the [PyTorch 2.9 reproducibility notes](https://docs.pytorch.org/docs/2.9/notes/randomness.html).
 Matching seeds does not guarantee identical results across different platforms
 or PyTorch releases; recorded run metadata identifies the actual environment.
+
+## Diverse replay expansion
+
+The completed, verified 3,000-game corpus is recorded in
+[DIVERSE_CORPUS.md](DIVERSE_CORPUS.md).
+
+A server version identifies one team's uploaded revision (`whiteVersion` or
+`blackVersion` in each replay). For example, Team A v3 and Team A v12 are two
+uploads from the same team. Team B v3 is unrelated. Uploads may change code,
+weights or settings, or even repeat the same behavior; a larger version number
+does not imply a stronger bot. Current team ratings cannot label old versions'
+strength retroactively.
+
+`diverse_download.py` builds a bounded catalog from per-team archive endpoints:
+oldest/newest games and sampled version numbers spanning each team's upload
+counter. Historical names are considered and actual actor/version identities
+are checked after filtering. Selection cycles through primary teams, versions,
+weeks and length strata. This deliberately balanced catalog is not a uniform
+sample or census of every server game or upload.
+
+```sh
+python3 -m training.board_belief.diverse_download --games 3000 \
+  --out data/replays-diverse-3000 --exclude-replays data/replays/raw --interval .3
+python3 -m training.board_belief.validate_corpus --root data/replays-diverse-3000
+python -m training.board_belief.stream_data \
+  --replays data/replays-diverse-3000/raw --splits data/replays-diverse-3000/splits.json \
+  --out data/diverse-candidates --cap 60000 --workers 4
+```
+
+The collector excludes previously inspected IDs and complete move sequences,
+deduplicates new complete sequences, validates replay structure/observations,
+and writes checksums plus resumable receipts. Chronological split: oldest 80%
+train, next 10% validation, newest 10% test (by game creation time). Use the
+frozen `--splits` argument during candidate generation. Downloading this corpus
+does not run candidate expansion or neural training.
+
+The original project volume filled during expansion. The working checkout is
+`/data/scratch/hcs/fow-obscuro`; the raw corpus is under
+`/data/scratch/hcs/fow-obscuro-data/replays-diverse-3000`. Source is preserved in
+GitHub and compressed raw data/manifests are mirrored into local `data/`.
+Scratch is a cache, not the durable copy: [CSAIL scratch has no backups](https://tig.csail.mit.edu/data-storage/nfs/).
+`collect_diverse_csail.sbatch` uses one CPU, 4 GiB, a 50-minute limit, one download
+worker and request pacing; it creates an archive for the durable local mirror.

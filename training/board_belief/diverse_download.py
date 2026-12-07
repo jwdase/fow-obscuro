@@ -262,6 +262,8 @@ def main():
                 print(json.dumps(progress), flush=True)
     if len(accepted) != args.games:
         raise RuntimeError(f"catalog exhausted with only {len(accepted)} accepted unique games")
+    write_json(args.out / "progress.json", {"accepted": len(accepted), "attempted": len(attempted),
+                                            "target": args.games, "completed": True})
     splits = temporal_splits(accepted)
     result = summary(accepted, splits, len(excluded_ids))
     if result["unique_sequences"] != args.games or excluded_ids & {game["id"] for game in accepted}:
