@@ -24,6 +24,25 @@ def replay():
 
 
 class PolicyData(unittest.TestCase):
+    def test_observation_geometry_blocking_promotions_and_special_move_supersets(self):
+        from training.move_policy.audit import plausible_actions
+        obs = ["?"] * 64
+        for square, value in {"e1": "K", "h1": "R", "f1": "-", "g1": "-",
+                              "e5": "P", "d5": "p", "d6": "-", "e6": "-",
+                              "a7": "P", "a8": "-", "b8": "r"}.items():
+            from training.move_policy.data import SQUARES
+            obs[SQUARES.index(square)] = value
+        moves = {ACTIONS[i] for i in plausible_actions("".join(obs), 0)}
+        self.assertIn("e1g1", moves)  # No castling-right input: a deliberate superset.
+        self.assertIn("e5d6", moves)  # En-passant history is also unknown.
+        self.assertNotIn("h1h2", moves)  # Unknown squares stay blocked.
+        self.assertNotIn("e1e2", moves)
+        for promo in "qrbn":
+            self.assertIn("a7a8" + promo, moves)
+            self.assertIn("a7b8" + promo, moves)
+        self.assertNotIn("a7a8", moves)
+        self.assertTrue(all(ACTIONS[i][0:2] in ("d5", "b8") for i in plausible_actions("".join(obs), 1)))
+
     def test_vocabulary_has_castles_and_every_promotion(self):
         self.assertEqual(len(ACTIONS), 4208)
         self.assertEqual(len(set(ACTIONS)), len(ACTIONS))
