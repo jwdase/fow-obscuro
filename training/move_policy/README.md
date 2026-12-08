@@ -98,3 +98,30 @@ subset need to be read alongside the all-player results.
 
 Policy dataset fingerprint:
 `444f9c6f8a6190a05b99f2dcd191951ae73423a9e213a9db040c34f45af658ea`.
+
+## First full fit
+
+Job **3357683 completed successfully in 2m25s**, with four CPUs and about 531 MiB
+peak RSS. It trained all 20 epochs; expert validation NLL selected **epoch 19**.
+The network has 1,414,000 parameters. No GPU policy job was queued: the measured
+CPU fit was fast enough to run alongside board-model job 3357068.
+
+The selected checkpoint was evaluated once on the frozen test split:
+
+| Test subset | Model NLL | Frequency NLL | Model top-1 | Frequency top-1 | Model top-5 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| All players, 300 games / 27,185 moves | 4.4444 | 6.7897 | 13.64% | 1.00% | 35.97% |
+| Selected versions, 69 games / 4,000 moves | 4.4238 | 6.8277 | 13.83% | 1.13% | 36.13% |
+
+For ply >= 20, top-1 is 8.34% on all-player moves and 7.83% on selected-version
+moves. These are predictions of the demonstrated action over the full unmasked
+vocabulary. The frequency baseline has no observation input; it is not a uniform
+prior over legal moves and does not establish an advantage over the existing
+solver. This is one seed and one training protocol, not a playing-strength test.
+
+Local Git-ignored copies preserve the complete dataset at
+`data/move-policy/observation-policy-v1/` and the full run at
+`data/move-policy/observation-policy-cpu-v1/`. Both checkpoint checksums matched
+the cluster originals after copying. The selected model is `best.pt` in the run
+directory; its SHA-256 is
+`9557a0634f5389fe4dbee0b9bd2778530217da7b467ab1f214a2e33233e9e2b7`.
