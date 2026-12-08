@@ -25,6 +25,12 @@ from .stream_data import CandidateDataset
 MODES = ("full-history", "current-observation")
 
 
+def should_stop(metrics: list[dict], patience: int) -> bool:
+    """Stop after patience complete epochs without a strict validation improvement."""
+    best = min(metrics, key=lambda row: row["validation"]["conditional_ambiguous_nll"])
+    return patience > 0 and metrics[-1]["epoch"] - best["epoch"] >= patience
+
+
 def training_batch(dataset: CandidateDataset, indices: list[int], mode: str,
                    limit: int, rng: random.Random, device):
     histories, boards, targets, sides = [], [], [], []
@@ -135,6 +141,8 @@ def fit(args, mode, seed, datasets, implementation_hash):
                 "train_candidates": args.train_candidates, "model_config": {"hidden": 96, "embedding": 8},
                 "implementation_hash": implementation_hash, "torch": torch.__version__, "device": str(device),
                 "gpu": torch.cuda.get_device_name() if device.type == "cuda" else None}
+    if args.patience:
+        protocol["patience"] = args.patience
     if (out / "run.json").exists():
         existing = json.loads((out / "run.json").read_text())
         if existing["protocol"] != protocol:
@@ -168,6 +176,7 @@ def fit(args, mode, seed, datasets, implementation_hash):
         history_metrics = [row for row in history_metrics if row["epoch"] <= start_epoch]
         best = min(row["validation"]["conditional_ambiguous_nll"] for row in history_metrics)
     else:
+        print(json.dumps({"stage": "initial-validation", "mode": mode, "seed": seed}), flush=True)
         initial = evaluate_stream(model, datasets["validation"], mode, device)
         best = initial["conditional_ambiguous_nll"]
         history_metrics = [{"epoch": 0, "validation": initial}]
@@ -181,11 +190,15 @@ def fit(args, mode, seed, datasets, implementation_hash):
         atomic_bytes(out / "metrics.jsonl", (json.dumps(history_metrics[0]) + "\n").encode())
         save_checkpoint(out / "best.pt", model, optimizer, 0, rng, protocol)
         save_checkpoint(out / "last.pt", model, optimizer, 0, rng, protocol)
+        print(json.dumps({"mode": mode, "seed": seed, **history_metrics[0]}), flush=True)
     atomic_bytes(out / "metrics.jsonl", "".join(json.dumps(row) + "\n" for row in history_metrics).encode())
     started = time.monotonic()
     train = datasets["train"]
     # Fresh canonical order each epoch makes resumption and paired sampling exact.
     for epoch in range(start_epoch + 1, args.epochs + 1):
+        if should_stop(history_metrics, args.patience):
+            break
+        epoch_started = time.monotonic()
         model.train()
         order = list(train.eligible)
         rng.shuffle(order)
@@ -203,8 +216,16 @@ def fit(args, mode, seed, datasets, implementation_hash):
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optimizer.step()
             loss_sum += loss.item() * len(indices)
+            batch_number = start // args.batch_size + 1
+            if args.log_every and (batch_number == 1 or batch_number % args.log_every == 0):
+                print(json.dumps({"stage": "training", "mode": mode, "seed": seed,
+                                  "epoch": epoch, "batch": batch_number,
+                                  "batches": math.ceil(len(order) / args.batch_size),
+                                  "sampled_training_loss": loss_sum / (start + len(indices)),
+                                  "seconds": time.monotonic() - epoch_started}), flush=True)
         validation = evaluate_stream(model, datasets["validation"], mode, device)
-        metrics = {"epoch": epoch, "sampled_training_loss": loss_sum / len(order), "validation": validation}
+        metrics = {"epoch": epoch, "sampled_training_loss": loss_sum / len(order), "validation": validation,
+                   "seconds": time.monotonic() - epoch_started}
         history_metrics.append(metrics)
         atomic_bytes(out / "metrics.jsonl", "".join(json.dumps(row) + "\n" for row in history_metrics).encode())
         if validation["conditional_ambiguous_nll"] < best:
@@ -215,6 +236,8 @@ def fit(args, mode, seed, datasets, implementation_hash):
     selected = torch.load(out / "best.pt", map_location=device, weights_only=False)
     model.load_state_dict(selected["model"])
     result = {"mode": mode, "seed": seed, "selected_epoch": selected["epoch"],
+              "completed_epochs": history_metrics[-1]["epoch"],
+              "early_stopped": should_stop(history_metrics, args.patience),
               "training_seconds_this_invocation": time.monotonic() - started,
               "validation": evaluate_stream(model, datasets["validation"], mode, device, out / "validation.jsonl"),
               "test": evaluate_stream(model, datasets["test"], mode, device, out / "test.jsonl")}
@@ -286,7 +309,10 @@ def main():
     ap.add_argument("--data", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--seeds", type=int, nargs="+", default=[17, 31, 47])
+    ap.add_argument("--modes", choices=MODES, nargs="+", default=list(MODES))
     ap.add_argument("--epochs", type=int, default=10)
+    ap.add_argument("--patience", type=int, default=0, help="validation early stopping; zero disables")
+    ap.add_argument("--log-every", type=int, default=0, help="print training progress every N batches")
     ap.add_argument("--batch-size", type=int, default=8)
     ap.add_argument("--train-candidates", type=int, default=256)
     ap.add_argument("--lr", type=float, default=0.001)
@@ -294,7 +320,8 @@ def main():
     ap.add_argument("--device", choices=("cpu", "cuda"), default="cuda")
     args = ap.parse_args()
     if (min(args.epochs, args.batch_size, args.threads) < 1 or args.train_candidates < 2
-            or len(set(args.seeds)) != len(args.seeds)):
+            or min(args.patience, args.log_every) < 0 or not math.isfinite(args.lr) or args.lr <= 0
+            or len(set(args.seeds)) != len(args.seeds) or len(set(args.modes)) != len(args.modes)):
         ap.error("invalid training settings")
     torch.set_num_threads(args.threads)
     torch.use_deterministic_algorithms(True)
@@ -303,16 +330,24 @@ def main():
     if args.device == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("CUDA was requested but is not available")
     datasets = {split: CandidateDataset(args.data, split) for split in ("train", "validation", "test")}
+    validation = json.loads((args.data / "validation.json").read_text())
+    if not validation.get("passed") or validation["dataset_fingerprint"] != datasets["train"].metadata["fingerprint"]:
+        raise ValueError("dataset needs a matching successful validation report")
     if any(not dataset.eligible for dataset in datasets.values()):
         raise ValueError("each split needs covered ambiguous decisions")
     implementation_hash = digest("".join(hashlib.sha256((Path(__file__).parent / name).read_bytes()).hexdigest()
                                          for name in ("ablation.py", "stream_data.py", "model.py")))
     args.out.mkdir(parents=True, exist_ok=True)
     try:
+        results = []
         for index, seed in enumerate(args.seeds):
-            for mode in MODES if index % 2 == 0 else tuple(reversed(MODES)):
-                fit(args, mode, seed, datasets, implementation_hash)
-        paired_report(args.out, args.seeds, datasets["train"].metadata)
+            for mode in args.modes if index % 2 == 0 else tuple(reversed(args.modes)):
+                results.append(fit(args, mode, seed, datasets, implementation_hash))
+        if set(args.modes) == set(MODES):
+            paired_report(args.out, args.seeds, datasets["train"].metadata)
+        else:
+            write_json(args.out / "summary.json", {"runs": results,
+                       "dataset_fingerprint": datasets["train"].metadata["fingerprint"]})
     finally:
         for dataset in datasets.values():
             dataset.close()

@@ -1,10 +1,14 @@
 """Split isolation, compact encoding, causal feature views and paired batches."""
 import importlib.util
+import contextlib
+import io
 import json
 from pathlib import Path
 import random
 import tempfile
 import unittest
+from unittest.mock import patch
+from types import SimpleNamespace
 
 HAS_DEPS = all(importlib.util.find_spec(name) is not None for name in ("numpy", "torch"))
 
@@ -23,6 +27,19 @@ class StreamingTests(unittest.TestCase):
         self.assertEqual(encode_candidates([START]).tolist(), [encode_board(START)])
         with self.assertRaises(ValueError):
             encode_candidates(["?" * 64])
+
+    def test_early_stopping_uses_validation_and_survives_resume(self):
+        from training.board_belief.ablation import should_stop
+        rows = [{"epoch": i, "validation": {"conditional_ambiguous_nll": value},
+                 "sampled_training_loss": 10 - i}
+                for i, value in enumerate([5.0, 4.0, 4.1, 4.0])]
+        self.assertFalse(should_stop(rows, 0))
+        self.assertFalse(should_stop(rows[:3], 2))
+        self.assertTrue(should_stop(rows, 2))  # A tie does not replace the best checkpoint.
+        resumed = json.loads(json.dumps(rows))
+        self.assertTrue(should_stop(resumed, 2))
+        resumed.append({"epoch": 4, "validation": {"conditional_ambiguous_nll": 3.9}})
+        self.assertFalse(should_stop(resumed, 2))
 
     def test_duplicate_games_and_inspected_games_stay_together(self):
         from training.board_belief.stream_data import grouped_splits
@@ -102,6 +119,44 @@ class StreamingTests(unittest.TestCase):
             self.assertAlmostEqual(scores["unconditional_ambiguous_top1"], 1 / 40)
             self.assertAlmostEqual(scores["conditional_ambiguous_nll"], math.log(20), places=5)
             dataset.close()
+
+    def test_interrupted_fit_resumes_to_identical_weights(self):
+        import torch
+        from training.board_belief import ablation
+        from training.board_belief.stream_data import CandidateDataset
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()):
+            root = Path(directory)
+            self.fixture(root)
+            dataset = CandidateDataset(root, "train")
+            datasets = {split: dataset for split in ("train", "validation", "test")}
+            args = SimpleNamespace(device="cpu", out=root / "uninterrupted", epochs=2,
+                                   batch_size=1, lr=0.001, train_candidates=8,
+                                   patience=0, log_every=0)
+            save = ablation.save_checkpoint
+
+            def interrupt(path, model, optimizer, epoch, rng, protocol):
+                save(path, model, optimizer, epoch, rng, protocol)
+                if path.name == "last.pt" and epoch == 1:
+                    raise RuntimeError("simulated interruption")
+
+            try:
+                ablation.fit(args, "full-history", 17, datasets, "fixture")
+                args.out = root / "resumed"
+                with patch.object(ablation, "save_checkpoint", side_effect=interrupt):
+                    with self.assertRaisesRegex(RuntimeError, "simulated interruption"):
+                        ablation.fit(args, "full-history", 17, datasets, "fixture")
+                result = ablation.fit(args, "full-history", 17, datasets, "fixture")
+                self.assertEqual(result["completed_epochs"], 2)
+                for name in ("best.pt", "last.pt"):
+                    before = torch.load(root / "uninterrupted/full-history-seed-17" / name,
+                                        weights_only=False)
+                    after = torch.load(root / "resumed/full-history-seed-17" / name,
+                                       weights_only=False)
+                    self.assertEqual(before["epoch"], after["epoch"])
+                    for key in before["model"]:
+                        torch.testing.assert_close(before["model"][key], after["model"][key], rtol=0, atol=0)
+            finally:
+                dataset.close()
 
 
 if __name__ == "__main__":
