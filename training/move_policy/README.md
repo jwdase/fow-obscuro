@@ -1,0 +1,80 @@
+# Observation-to-action prior
+
+An independent behavior-cloning pipeline predicts the next UCI move from the
+player's **current 64-square FoW observation and player color**. It reuses the
+3,000-game replay corpus and frozen chronological 2,400/300/300 game split.
+It does not need the C++ solver or board-belief candidate files. Full-history
+policy inputs are a later experiment; this baseline has no recurrent state.
+
+## Demonstrators
+
+There are no reliable per-game historical Elo ratings in these replays. The
+pipeline therefore fits a regularized Bradley-Terry model to **training results
+only**, accounting for opponents and treating each team/version pair separately.
+Draws count as half points; an L2 penalty of 2 shrinks sparse records toward zero.
+The top quarter of versions with at least five non-self training matches provide
+demonstrations. All moves by those versions count, including their losses.
+This is a corpus-relative strength proxy, not a claim that these are the actual
+best server players. New versions receive no inherited current leaderboard Elo.
+
+Selection is frozen before applying it to validation/test games. The model trains
+only on expert-side training moves, selects checkpoints on expert validation NLL,
+and reports expert and all-player metrics separately. Versions absent from the
+selected training actors remain outside the expert evaluation subset. Metrics
+are also reported for ply >= 20 to show performance beyond early openings.
+
+## Data and model
+
+At ply t, inputs come from the mover's observation in frame t. The label is
+`frames[t+1].move`. No full boards, opponent observations, future observations,
+actor IDs, outcomes, or hidden-board legal-move masks enter the network. Player
+identity and expert flags are dataset bookkeeping only. Independent validation
+reconstructs every observation/action pair, checks raw and output checksums, and
+refits selection from training results. Duplicate sequences cannot cross splits.
+
+The vocabulary has 4,208 fixed UCI actions: all distinct source/destination square
+pairs plus geometrically valid promotions, including underpromotions. A small MLP
+uses 16-dimensional piece embeddings and two 256-wide hidden layers with ReLU and
+dropout 0.1. It outputs unmasked logits over the vocabulary. This vocabulary
+contains illegal moves in particular positions; raw move-prediction metrics are
+therefore not standalone playing metrics.
+
+For integration, `ObservationPolicy.eval().legal_distribution(obs, side, moves)`
+restricts and normalizes scores over the bot's supplied legal actions. Current
+observation alone does not fully determine castling/en-passant state, so legality
+comes from the bot's available information. The live bot is unchanged here.
+
+Training uses seed 17, AdamW (lr 0.0003, weight decay 0.01), batches of 256,
+cross entropy with label smoothing 0.05 and gradient clipping at 1.0. Stop after
+four epochs without strictly improving expert validation NLL, at most 20 epochs.
+The epoch-zero model is eligible for selection. A +1-smoothed expert training-move
+frequency prior provides a baseline without observation input. Test scores are
+computed only after selection; a capped smoke run never decodes test examples.
+Top-1/top-5 award fractional credit for ties. These scores measure imitation,
+not game wins or Elo. Better demonstrations and equal-time arena tests remain
+necessary before deployment.
+
+## Cluster runs
+
+Use the existing Python environment from board-belief training; no new packages
+are required. Preprocessing and all training run through Slurm:
+
+```bash
+sbatch training/move_policy/prepare_csail.sbatch
+# After the pilot succeeds, submit training with dependencies on that pilot
+# and the active board job, so it does not displace board training:
+sbatch --dependency=afterok:PILOT_JOB,afterany:BOARD_JOB training/move_policy/train_csail.sbatch
+```
+
+CPU preparation runs the policy tests, builds and validates the dataset, then fits
+a two-epoch capped smoke model. The GPU job runs a separate tiny CUDA smoke model
+before the full fit. The CPU/GPU smoke runs use separate output directories.
+
+Data: `/data/scratch/hcs/fow-obscuro-data/datasets/observation-policy-v1`.
+Full run: `/data/scratch/hcs/fow-obscuro-data/runs/observation-policy-v1`.
+`best.pt` contains selected weights, model config and action vocabulary. `last.pt`
+contains optimizer/RNG state, metric history and selected weights, allowing safe
+resumption after a completed epoch even if interrupted between file writes.
+Source and dataset hashes reject incompatible resumes. Reusing a completed run
+returns saved metrics. Raw replays already have a local mirror; mirror selected
+checkpoints and compact policy reports off scratch after completion.
