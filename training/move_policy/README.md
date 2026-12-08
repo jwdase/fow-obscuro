@@ -125,3 +125,14 @@ Local Git-ignored copies preserve the complete dataset at
 the cluster originals after copying. The selected model is `best.pt` in the run
 directory; its SHA-256 is
 `9557a0634f5389fe4dbee0b9bd2778530217da7b467ab1f214a2e33233e9e2b7`.
+
+## Stronger baseline audit
+
+Audit job 3359785 compared both distributions on the same observation-only
+plausible move sets. Selected-version test top-1 improves from 4.21% uniform to
+14.80%, but NLL **worsens from 3.3158 to 3.8592**. All recorded test moves were
+in the generated sets; castling/en-passant possibilities are deliberate
+supersets because this input has no history. This supports learned ranking
+preferences, while cautioning against raw probabilities as a search prior.
+See [`../PRIORS_AUDIT.md`](../PRIORS_AUDIT.md) for later-position results,
+paired whole-game bootstrap bounds, limitations and the board-model comparison.

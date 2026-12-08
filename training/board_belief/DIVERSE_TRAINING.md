@@ -37,3 +37,27 @@ runs return their saved results rather than retraining.
 This is a single-seed offline fit. It does not yet establish a playing-strength
 improvement or modify the live bot. Preserve selected checkpoints and compact
 reports outside scratch after completion; raw replays already have a local mirror.
+
+## Completed first fit
+
+Job 3357068 completed successfully in **3h19m00s**. It stopped after five epochs
+because validation NLL failed to improve for four epochs. Validation selected
+**epoch 1**. Sampled training loss kept decreasing (3.2756 at epoch 1 to 2.3367
+at epoch 5), while full-candidate validation NLL worsened (4.3544 to 4.7992).
+Further epochs of this protocol were not warranted by validation.
+
+On the 300 frozen test games, conditional ambiguous NLL is **4.6220**, versus
+**5.7694** for uniform weighting over the same distinct candidate boards.
+Conditional top-1 is **16.80%**, versus **3.89%** uniform; top-5 is **37.81%**.
+These ranking metrics use 20,856 covered ambiguous decisions. Candidate coverage
+is **82.57%** over all 27,185 test decisions. Unconditional ambiguous top-1 is
+13.71%. Candidate coverage remains a separate limitation.
+
+The selected checkpoint and complete run are mirrored locally in Git-ignored
+`data/board-belief/diverse-history-v1/`. Both checkpoint checksums matched the
+cluster originals. Selected `full-history-seed-17/best.pt` SHA-256:
+`95935d1b8d61d1619990de0e5e398c416ca56412077bf053740da6d89085a12a`.
+
+The later usefulness audit and whole-game bootstrap results are summarized in
+[`../PRIORS_AUDIT.md`](../PRIORS_AUDIT.md). These are offline prediction results,
+with no arena or Elo measurement yet.
