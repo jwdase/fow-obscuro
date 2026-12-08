@@ -61,8 +61,10 @@ are required. Preprocessing and all training run through Slurm:
 
 ```bash
 sbatch training/move_policy/prepare_csail.sbatch
-# After the pilot succeeds, submit training with dependencies on that pilot
-# and the active board job, so it does not displace board training:
+# The pilot is fast enough on CPU that the full baseline can run alongside
+# the GPU board model. The dependency prevents use of failed preparation:
+sbatch --dependency=afterok:PILOT_JOB training/move_policy/train_cpu_csail.sbatch
+# Optional GPU alternative for larger future experiments:
 sbatch --dependency=afterok:PILOT_JOB,afterany:BOARD_JOB training/move_policy/train_csail.sbatch
 ```
 
@@ -71,10 +73,28 @@ a two-epoch capped smoke model. The GPU job runs a separate tiny CUDA smoke mode
 before the full fit. The CPU/GPU smoke runs use separate output directories.
 
 Data: `/data/scratch/hcs/fow-obscuro-data/datasets/observation-policy-v1`.
-Full run: `/data/scratch/hcs/fow-obscuro-data/runs/observation-policy-v1`.
+CPU run: `/data/scratch/hcs/fow-obscuro-data/runs/observation-policy-cpu-v1`.
+Optional GPU run: `/data/scratch/hcs/fow-obscuro-data/runs/observation-policy-v1`.
 `best.pt` contains selected weights, model config and action vocabulary. `last.pt`
 contains optimizer/RNG state, metric history and selected weights, allowing safe
 resumption after a completed epoch even if interrupted between file writes.
 Source and dataset hashes reject incompatible resumes. Reusing a completed run
 returns saved metrics. Raw replays already have a local mirror; mirror selected
 checkpoints and compact policy reports off scratch after completion.
+
+## Initial preparation
+
+CPU job 3357625 passed all six tests, independently validated 246,275 examples,
+and completed a two-epoch, 2,000-training-example smoke fit. The test split was
+not scored in that smoke fit. Its reduced validation NLL demonstrates functioning
+optimization; the frequency prior still has lower NLL, so the pilot does not
+establish a useful learned policy.
+
+The frozen selection contains 72 versions. Expert training includes 55,456 moves
+from 1,040 games; expert validation has 1,904 moves from 36 games; expert test has
+4,000 moves from 69 games. All-player validation/test retain 300 games each.
+Expert selection is sparse in the later temporal partitions, so metrics on that
+subset need to be read alongside the all-player results.
+
+Policy dataset fingerprint:
+`444f9c6f8a6190a05b99f2dcd191951ae73423a9e213a9db040c34f45af658ea`.
