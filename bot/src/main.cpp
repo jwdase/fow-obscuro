@@ -29,6 +29,7 @@
 #include "chess.h"
 #include "eval.h"
 #include "solver.h"
+#include "priors.h"
 
 using namespace fow;
 
@@ -56,6 +57,11 @@ struct Options {
   int hash_mb = 16;
   uint64_t seed = 0;
   size_t belief_cap = 60000;
+  std::string belief_model, action_model;
+  float belief_mix = 0.25f, action_mix = 0.1f;
+  float belief_temperature = 1.0f, action_temperature = 2.0f;
+  size_t prior_pool = 1024;
+  double prior_budget_fraction = 0.1;
   SolverConfig solver;
 };
 
@@ -80,6 +86,14 @@ bool parse_args(int argc, char** argv, Options& o) {
     else if (a == "--hash") o.hash_mb = std::atoi(val());
     else if (a == "--seed") o.seed = std::strtoull(val(), nullptr, 10);
     else if (a == "--belief-cap") o.belief_cap = std::strtoull(val(), nullptr, 10);
+    else if (a == "--belief-model") o.belief_model = val();
+    else if (a == "--action-model") o.action_model = val();
+    else if (a == "--belief-prior-mix") o.belief_mix = float(std::atof(val()));
+    else if (a == "--action-prior-mix") o.action_mix = float(std::atof(val()));
+    else if (a == "--belief-prior-temperature") o.belief_temperature = float(std::atof(val()));
+    else if (a == "--action-prior-temperature") o.action_temperature = float(std::atof(val()));
+    else if (a == "--belief-prior-pool") o.prior_pool = std::strtoull(val(), nullptr, 10);
+    else if (a == "--prior-budget-fraction") o.prior_budget_fraction = std::atof(val());
     else if (a == "--max-depth") o.solver.max_depth = std::atoi(val());
     else if (a == "--min-infoset") o.solver.min_infoset = std::atoi(val());
     else if (a == "--setup-fraction") o.solver.setup_fraction = std::atof(val());
@@ -97,6 +111,15 @@ bool parse_args(int argc, char** argv, Options& o) {
       std::fprintf(stderr, "unknown option %s\n", a.c_str());
       return false;
     }
+  }
+  if (!std::isfinite(o.belief_mix) || o.belief_mix < 0 || o.belief_mix >= 1 ||
+      !std::isfinite(o.action_mix) || o.action_mix < 0 || o.action_mix >= 1 ||
+      !std::isfinite(o.belief_temperature) || o.belief_temperature <= 0 ||
+      !std::isfinite(o.action_temperature) || o.action_temperature <= 0 ||
+      o.prior_pool < 2 || o.prior_pool > 60000 ||
+      !std::isfinite(o.prior_budget_fraction) || o.prior_budget_fraction < 0 || o.prior_budget_fraction > 0.25) {
+    std::fprintf(stderr, "invalid prior settings: mixtures must be in [0,1), temperatures > 0, pool 2..60000, budget fraction 0..0.25\n");
+    return false;
   }
   return true;
 }
@@ -288,6 +311,29 @@ int main(int argc, char** argv) {
   if (opt.seed == 0) opt.seed = std::random_device{}() ^ (uint64_t(getpid()) << 32);
   Rng rng(opt.seed);
 
+  std::unique_ptr<BoardPrior> board_prior;
+  std::unique_ptr<ActionPrior> action_prior;
+  std::string prior_error;
+  if (!opt.belief_model.empty()) {
+    board_prior = std::make_unique<BoardPrior>();
+    if (!board_prior->load(opt.belief_model, prior_error)) {
+      std::fprintf(stderr, "cannot load belief model: %s\n", prior_error.c_str());
+      return 2;
+    }
+    board_prior->reset(us);
+  }
+  if (!opt.action_model.empty()) {
+    action_prior = std::make_unique<ActionPrior>();
+    if (!action_prior->load(opt.action_model, prior_error)) {
+      std::fprintf(stderr, "cannot load action model: %s\n", prior_error.c_str());
+      return 2;
+    }
+  }
+  if (board_prior || action_prior)
+    std::fprintf(stderr, "priors: belief mix %.3f T %.2f pool %zu; action mix %.3f T %.2f; native CPU; %.0f%% setup budget cap\n",
+                 board_prior ? opt.belief_mix : 0, opt.belief_temperature, opt.prior_pool,
+                 action_prior ? opt.action_mix : 0, opt.action_temperature, 100 * opt.prior_budget_fraction);
+
   std::unique_ptr<Evaluator> eval;
   if (opt.eval != "material") {
     std::string path = opt.stockfish.empty() ? exe_dir() + "/stockfish" : opt.stockfish;
@@ -372,6 +418,14 @@ int main(int argc, char** argv) {
       Obs o;
       parse_obs(s, o);
       const uint64_t oh = obs_hash(o);
+      if (board_prior && opt.belief_mix > 0) {
+        const bool previous_ours = observations > 0 && (observations - 1) % 2 == us;
+        try { board_prior->observe(s, previous_ours ? last_move : NO_MOVE); }
+        catch (const std::exception& e) {
+          std::fprintf(stderr, "disabling belief prior: %s\n", e.what());
+          board_prior.reset();
+        }
+      }
       if (observations == 0) {
         K = chain_key(us == WHITE ? 0x57484954454B4559ULL : 0x424C41434B4B4559ULL, NO_MOVE, oh);
       } else {
@@ -395,10 +449,37 @@ int main(int argc, char** argv) {
     pending.clear();
     if (!belief.P.empty()) our_castling = belief.P.front().castling & (us == WHITE ? (WK | WQ) : (BK | BQ));
     const double budget = budget_for(remaining, increment, opt);
+    TurnPriors priors;
+    if (board_prior && opt.belief_mix > 0 && opt.prior_budget_fraction > 0 && !belief.P.empty()) {
+      board_prior->anchor(belief.P.front());
+      priors.board = board_prior.get();
+      priors.board_mix = opt.belief_mix;
+      priors.board_temperature = opt.belief_temperature;
+      priors.board_pool = opt.prior_pool;
+      priors.budget_fraction = opt.prior_budget_fraction;
+    }
+    double action_prior_s = 0;
+    if (action_prior && opt.action_mix > 0 && observations > 0) {
+      const double started = now_s();
+      MoveList actions;
+      if (!belief.P.empty()) gen_moves(belief.P.front(), actions);
+      else legal_from_observation(last_obs, us, our_castling, actions);
+      try {
+        const auto probabilities = mixed_probabilities(action_prior->logits(obs_string(last_obs), us, actions),
+                                                       opt.action_mix, opt.action_temperature);
+        for (int i = 0; i < actions.n; ++i) priors.action_factors.emplace(actions.m[i], actions.n * probabilities[i]);
+      } catch (const std::exception& e) {
+        std::fprintf(stderr, "disabling action prior: %s\n", e.what());
+        action_prior.reset();
+        priors.action_factors.clear();
+      }
+      action_prior_s = now_s() - started;
+    }
     const double search_budget =
         std::max(0.02, budget - margin_for(budget, opt) - (now_s() - t0));
     TurnStats st;
-    Move m = solver->choose(us, belief.P, K, now_s(), search_budget, rng, st);
+    const bool use_priors = priors.board || !priors.action_factors.empty();
+    Move m = solver->choose(us, belief.P, K, now_s(), search_budget, rng, st, use_priors ? &priors : nullptr);
     MoveList legal;
     if (!belief.P.empty())
       gen_moves(belief.P.front(), legal);
@@ -418,6 +499,10 @@ int main(int argc, char** argv) {
     }
     std::cout << "move " << move_uci(m) << std::endl;
     last_move = m;
+    if (use_priors)
+      std::fprintf(stderr, "prior use: board %zu scored %.4fs%s%s; action %zu moves %.4fs\n",
+                   st.prior_boards, st.prior_s, st.prior_timeout ? " deadline" : "",
+                   st.prior_failed ? " uniform-fallback" : "", priors.action_factors.size(), action_prior_s);
     std::fprintf(stderr,
                  "ply %d %s |P|=%zu%s roots J=%zu (kept %zu, ours kept %zu, new %zu) nodes %zu "
                  "infosets %zu exp %zu (fail %zu) depth %d iters %ld %s pmax %.2f v*=%.3f q=%.3f "

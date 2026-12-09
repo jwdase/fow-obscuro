@@ -1,4 +1,5 @@
 #include "solver.h"
+#include "priors.h"
 
 #include <algorithm>
 #include <chrono>
@@ -356,7 +357,12 @@ int Solver::explore_action(Tree& T, Infoset& I, Rng& rng) {
     pick = 0;
     for (int a = 0; a < na; ++a) {
       const float var = A[a].m2 / float(A[a].samples);
-      const float v = aload(&A[a].q) + cfg_.puct_c * var * sq / (1.0f + float(A[a].n));
+      float bonus = cfg_.puct_c * var * sq / (1.0f + float(A[a].n));
+      if (turn_priors_ && I.player == T.us && I.key == T.our_key) {
+        auto found = turn_priors_->action_factors.find(A[a].move);
+        if (found != turn_priors_->action_factors.end()) bonus *= found->second;
+      }
+      const float v = aload(&A[a].q) + bonus;
       if (v > bv) bv = v, pick = a;
     }
   }
@@ -683,7 +689,8 @@ Move Solver::select_move(Tree& T, Rng& rng, TurnStats& st) {
 }
 
 Move Solver::choose(int us, const std::vector<Position>& P, uint64_t K, double t_start,
-                    double budget, Rng& rng, TurnStats& st) {
+                    double budget, Rng& rng, TurnStats& st, const TurnPriors* priors) {
+  turn_priors_ = priors;
   ++turn_;
   Tree& old = trees_[cur_];
   Tree& T = trees_[cur_ ^ 1];
@@ -715,8 +722,18 @@ Move Solver::choose(int us, const std::vector<Position>& P, uint64_t K, double t
   if (ours.size() < target) {
     std::vector<uint32_t> order(P.size());
     for (uint32_t i = 0; i < order.size(); ++i) order[i] = i;
-    for (size_t i = 0; i < order.size() && ours.size() < target; ++i) {
-      std::swap(order[i], order[i + rng.below(order.size() - i)]);
+    size_t prepared = 0;
+    if (priors && priors->board) {
+      PriorSamplingStats ps;
+      prepared = order_beliefs(P, order, *priors, rng,
+          std::min(setup_end, t_start + priors->budget_fraction * budget), ps);
+      st.prior_boards = ps.scored;
+      st.prior_s = ps.seconds;
+      st.prior_timeout = ps.timed_out;
+      st.prior_failed = ps.failed;
+    }
+    for (size_t i = 0; i < order.size() && ours.size() < target && T.roots.size() < 60000; ++i) {
+      if (i >= prepared) std::swap(order[i], order[i + rng.below(order.size() - i)]);
       const Position& s = P[order[i]];
       if (in_ours.contains(pos_hash(s))) continue;
       if (!ours.empty() && now_s() > setup_end) break;
@@ -760,6 +777,7 @@ Move Solver::choose(int us, const std::vector<Position>& P, uint64_t K, double t
   if (T.roots.empty() || ours.empty()) {
     st.fallback = true;
     have_prev_ = false;
+    turn_priors_ = nullptr;
     return NO_MOVE;
   }
   // Resolve prior alpha(J) = (y(J)/sum y + 1/m) / 2 (Appendix C.3).
@@ -792,6 +810,7 @@ Move Solver::choose(int us, const std::vector<Position>& P, uint64_t K, double t
     if (it == T.imap.end()) {
       st.fallback = true;
       have_prev_ = false;
+      turn_priors_ = nullptr;
       return NO_MOVE;
     }
     T.our_infoset = it->second;
@@ -838,6 +857,7 @@ Move Solver::choose(int us, const std::vector<Position>& P, uint64_t K, double t
   const Move m = select_move(T, rng, st);
   cur_ ^= 1;
   have_prev_ = m != NO_MOVE;
+  turn_priors_ = nullptr;
   return m;
 }
 

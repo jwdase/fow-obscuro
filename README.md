@@ -550,7 +550,7 @@ fixed-1-s-each script that produced `results/vs-fowchess-material`.
 
 ```sh
 G=build/fow_selftest
-$CXX -std=c++20 -O2 -pthread -o $G bot/src/selftest.cpp bot/src/{chess,belief,eval,solver}.cpp
+$CXX -std=c++20 -O2 -pthread -o $G bot/src/selftest.cpp bot/src/{chess,belief,eval,solver,priors}.cpp
 (cd tests && ../.venv/bin/python gen_vectors.py --games 300 --out ../build/vectors.txt)
 $G vectors build/vectors.txt   # moves, observations, make-move vs python-chess
 $G belief 30 7 60              # 30 games, seed 7, up to 60 plies

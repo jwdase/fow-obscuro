@@ -21,6 +21,7 @@ results/*.log
 data/
 runs/
 *.pt
+*.fowmodel
 
 results/**/games/
 results/*.log

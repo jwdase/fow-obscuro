@@ -17,7 +17,7 @@ if ! "$CXX" -std=c++20 -x c++ -fsyntax-only /dev/null 2> /dev/null; then
         fi
     done
 fi
-SRC=(src/main.cpp src/chess.cpp src/belief.cpp src/eval.cpp src/solver.cpp)
+SRC=(src/main.cpp src/chess.cpp src/belief.cpp src/eval.cpp src/solver.cpp src/priors.cpp)
 # -Wall -Wextra as in the course C++ starter; the tree is warning-free under them,
 # but they are not errors here: a new compiler must not fail the submission.
 COMMON=(-std=c++20 -O2 -DNDEBUG -pthread -Wall -Wextra -o fow_bot "${SRC[@]}"

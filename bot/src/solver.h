@@ -26,6 +26,8 @@
 
 namespace fow {
 
+struct TurnPriors;
+
 struct SolverConfig {
   int max_depth = 8;             // plies below the subgame root that may be expanded
   int min_infoset = 64;          // MinInfosetSize: sample P until I has this many nodes (paper: 256)
@@ -138,6 +140,9 @@ struct TurnStats {
   int support = 0, deepest = 0;
   float p_max = 0, value = 0, move_prob = 0, v_star = 0;
   double setup_s = 0, search_s = 0;
+  size_t prior_boards = 0;
+  double prior_s = 0;
+  bool prior_timeout = false, prior_failed = false;
   bool fallback = false;
   const char* mode = "";
 };
@@ -148,7 +153,7 @@ class Solver {
   // Pick our move. P: belief set (we to move); K: our infoset key; the search ends
   // by t_start + budget (steady-clock seconds).
   Move choose(int us, const std::vector<Position>& P, uint64_t K, double t_start, double budget,
-              Rng& rng, TurnStats& st);
+              Rng& rng, TurnStats& st, const TurnPriors* priors = nullptr);
   void forget();  // drop the retained tree
 
  private:
@@ -186,6 +191,7 @@ class Solver {
   std::atomic<size_t> expansions_{0}, failed_{0};
   int deepest_ = 0;
   uint32_t root_visits_ = 0;  // expansion thread only
+  const TurnPriors* turn_priors_ = nullptr;  // immutable until the expander joins
 };
 
 }  // namespace fow
