@@ -16,6 +16,7 @@
 #include "belief.h"
 #include "chess.h"
 #include "solver.h"
+#include "priors.h"
 
 using namespace fow;
 
@@ -264,6 +265,31 @@ int solver_selftest() {
                 g.name, last_row, last_col, value, avg_row, avg_col, g.row, g.col, g.value,
                 ok ? "OK" : "FAIL");
     failures += !ok;
+    // Priors change exploration only at our current root infoset. They do not
+    // replace regrets/strategies or leak our policy into other infosets/players.
+    TurnPriors priors;
+    priors.action_factors[mv[0]] = 0.1f;
+    priors.action_factors[mv[1]] = 1.9f;
+    s.turn_priors_ = &priors;
+    auto& I = T.infosets[T.nodes[root].infoset];
+    T.our_key = I.key;
+    const uint64_t root_key = I.key;
+    bool prior_ok = true;
+    for (int context = 0; context < 3; ++context) {
+      I.visits = 0; I.key = context == 1 ? root_key + 1 : root_key;
+      I.player = context == 2 ? BLACK : WHITE;
+      for (int a = 0; a < 2; ++a) {
+        auto& action = T.acts[I.offset + a];
+        action.q = action.mean = 0; action.m2 = 2; action.samples = 2;
+        action.n = 0; action.strat = 0.5f;
+      }
+      Rng rng(17); int second = 0;
+      for (int i = 0; i < 6000; ++i) second += s.explore_action(T, I, rng) == 1;
+      prior_ok &= context == 0 ? second > 3600 : std::abs(second - 3000) < 300;
+    }
+    s.turn_priors_ = nullptr;
+    std::printf("root action-prior isolation %s\n", prior_ok ? "OK" : "FAIL");
+    failures += !prior_ok;
   }
   return failures;
 }

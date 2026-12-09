@@ -732,7 +732,7 @@ Move Solver::choose(int us, const std::vector<Position>& P, uint64_t K, double t
       st.prior_timeout = ps.timed_out;
       st.prior_failed = ps.failed;
     }
-    for (size_t i = 0; i < order.size() && ours.size() < target && T.roots.size() < 60000; ++i) {
+    for (size_t i = 0; i < order.size() && ours.size() < target && T.roots.size() < 65535; ++i) {
       if (i >= prepared) std::swap(order[i], order[i + rng.below(order.size() - i)]);
       const Position& s = P[order[i]];
       if (in_ours.contains(pos_hash(s))) continue;

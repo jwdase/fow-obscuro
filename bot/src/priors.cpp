@@ -7,6 +7,7 @@
 #include <fstream>
 #include <limits>
 #include <map>
+#include <span>
 #include <stdexcept>
 
 namespace fow {
@@ -76,11 +77,11 @@ Tensors read_model(const std::string& path, uint32_t kind) {
   if (word() != actual) throw std::runtime_error("model checksum mismatch");
   return result;
 }
-const std::vector<float>& get(const Tensors& ts, const std::string& name, std::initializer_list<uint32_t> shape) {
+std::span<const float> get(const Tensors& ts, const std::string& name, std::initializer_list<uint32_t> shape) {
   auto found = ts.find(name);
   if (found == ts.end() || found->second.shape != std::vector<uint32_t>(shape))
     throw std::runtime_error("wrong/missing tensor: " + name);
-  return found->second.values;
+  return {found->second.values.data(), found->second.values.size()};
 }
 int token(char c, bool observation = false) {
   const char* p = std::strchr(VOCAB, c);
@@ -102,12 +103,12 @@ float dot(const float* a, const float* b, int n) {
   for (; k < n; ++k) sum += a[k] * b[k];
   return sum;
 }
-void linear(const std::vector<float>& w, const std::vector<float>& b, const float* x, float* y, int ni, int no) {
+void linear(std::span<const float> w, std::span<const float> b, const float* x, float* y, int ni, int no) {
   for (int j = 0; j < no; ++j) y[j] = b[j] + dot(w.data() + j * ni, x, ni);
 }
 // Fold an embedding followed by a linear layer into a lookup table.
-std::vector<float> fold(const std::vector<float>& w, int inputs, int outputs, int offset,
-                        const std::vector<float>& embedding, int vocabulary, int width) {
+std::vector<float> fold(std::span<const float> w, int inputs, int outputs, int offset,
+                        std::span<const float> embedding, int vocabulary, int width) {
   std::vector<float> out(vocabulary * outputs, 0);
   for (int t = 0; t < vocabulary; ++t)
     for (int j = 0; j < outputs; ++j)

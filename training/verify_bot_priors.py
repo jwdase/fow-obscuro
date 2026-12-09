@@ -31,7 +31,8 @@ def main():
             "--node-cap", "12000", "--min-infoset", "32", "--max-depth", "4", "--seed", "17"]
     board = ["--belief-model", str((args.models / "board.fowmodel").resolve())]
     action = ["--action-model", str((args.models / "action.fowmodel").resolve())]
-    modes = {"default": [], "board": board, "action": action, "both": board + action}
+    modes = {"default": [], "zero-mixture": board + action + ["--belief-prior-mix", "0", "--action-prior-mix", "0"],
+             "board": board, "action": action, "both": board + action}
     results = []
     started = time.monotonic()
     # Each mode plays as both colors against exactly the same prior-disabled bot.
@@ -52,8 +53,22 @@ def main():
             reason = replay["reason"]
             if replay["result"] == "*" or any(word in reason.lower() for word in ("startup", "invalid", "illegal", "clock", "time", "output", "exited", "infrastructure")):
                 raise ValueError(f"protocol/game failure: {game}: {reason}")
+            diagnostics = replay.get("privateDiagnostics", {}).get(color, "")
+            if "disabling " in diagnostics or "uniform-fallback" in diagnostics:
+                raise ValueError(f"model runtime failure: {game}")
+            prior_use = re.findall(r"prior use: board (\d+) scored ([0-9.]+)s.*?action (\d+) moves ([0-9.]+)s", diagnostics)
+            if mode in ("board", "both") and not any(int(r[0]) > 0 for r in prior_use):
+                raise ValueError(f"board model was never used: {game}")
+            if mode in ("action", "both") and not any(int(r[2]) > 0 for r in prior_use):
+                raise ValueError(f"action model was never used: {game}")
+            if mode in ("default", "zero-mixture") and prior_use:
+                raise ValueError("disabled priors unexpectedly consumed model inference")
             results.append({"mode": mode, "color": color, "result": replay["result"], "reason": reason,
-                            "plies": len(replay["frames"]) - 1})
+                            "plies": len(replay["frames"]) - 1,
+                            "board_positions_scored": sum(int(r[0]) for r in prior_use),
+                            "max_history_prior_seconds": max((float(s) for s in re.findall(r"history ([0-9.]+)s", diagnostics)), default=0),
+                            "max_board_prior_seconds": max((float(r[1]) for r in prior_use), default=0),
+                            "max_action_prior_seconds": max((float(r[3]) for r in prior_use), default=0)})
             print(json.dumps(results[-1]), flush=True)
     # Also check the actual deployable archive, including its auto-enabled entry point.
     package = args.out / "fow-priors.zip"
@@ -64,6 +79,28 @@ def main():
         entry = archive.read("run.sh").decode()
         assert "--belief-model models/board.fowmodel" in entry and "--action-model models/action.fowmodel" in entry
         assert archive.read("models/board.fowmodel") == (args.models / "board.fowmodel").read_bytes()
+        extracted = args.out / "unpacked"
+        extracted.mkdir(exist_ok=True)
+        archive.extractall(extracted)
+    build = subprocess.run(["bash", "build.sh"], cwd=extracted, capture_output=True, text=True, timeout=300)
+    (args.out / "package-build.log").write_text(build.stdout + build.stderr)
+    if build.returncode: raise ValueError("packaged bot did not build")
+    for color in ("white", "black"):
+        extra = ["--budget", "0.08", "--eval", "material", "--mem-mb", "192", "--node-cap", "12000", "--min-infoset", "32", "--max-depth", "4", "--seed", "17"]
+        ours = shlex.join(["bash", str(extracted.resolve() / "run.sh")] + extra)
+        opponent = shlex.join(base + ["--seed", "31"])
+        white, black = (ours, opponent) if color == "white" else (opponent, ours)
+        output = args.out / f"packaged-{color}.json"
+        played = subprocess.run([sys.executable, str(root / "referee/referee.py"), "--trusted-local",
+            "--white", white, "--black", black, "--base-time", "30", "--increment", "0.1",
+            "--max-plies", "160", "--output", str(output)], cwd=root, capture_output=True, text=True, timeout=90)
+        if played.returncode: raise ValueError("packaged referee game failed")
+        replay = json.loads(output.read_text())
+        text = replay.get("privateDiagnostics", {}).get(color, "")
+        if replay.get("failedSide") or replay["result"] == "*" or "prior use:" not in text or "disabling " in text:
+            raise ValueError("packaged priors did not run successfully")
+        results.append({"mode": "packaged", "color": color, "result": replay["result"],
+                        "reason": replay["reason"], "plies": len(replay["frames"]) - 1})
     report = {"passed": True, "note": "short-budget protocol smoke games, no Elo claim", "games": results,
               "seconds": time.monotonic() - started, "package": str(package)}
     write_json(args.out / "integration.json", report)

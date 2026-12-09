@@ -414,17 +414,20 @@ int main(int argc, char** argv) {
     }
     const double t0 = now_s();
     double belief_s = 0;
+    double history_prior_s = 0;
     for (const std::string& s : pending) {
       Obs o;
       parse_obs(s, o);
       const uint64_t oh = obs_hash(o);
       if (board_prior && opt.belief_mix > 0) {
+        const double started = now_s();
         const bool previous_ours = observations > 0 && (observations - 1) % 2 == us;
         try { board_prior->observe(s, previous_ours ? last_move : NO_MOVE); }
         catch (const std::exception& e) {
           std::fprintf(stderr, "disabling belief prior: %s\n", e.what());
           board_prior.reset();
         }
+        history_prior_s += now_s() - started;
       }
       if (observations == 0) {
         K = chain_key(us == WHITE ? 0x57484954454B4559ULL : 0x424C41434B4B4559ULL, NO_MOVE, oh);
@@ -451,7 +454,9 @@ int main(int argc, char** argv) {
     const double budget = budget_for(remaining, increment, opt);
     TurnPriors priors;
     if (board_prior && opt.belief_mix > 0 && opt.prior_budget_fraction > 0 && !belief.P.empty()) {
+      const double started = now_s();
       board_prior->anchor(belief.P.front());
+      history_prior_s += now_s() - started;
       priors.board = board_prior.get();
       priors.board_mix = opt.belief_mix;
       priors.board_temperature = opt.belief_temperature;
@@ -500,9 +505,9 @@ int main(int argc, char** argv) {
     std::cout << "move " << move_uci(m) << std::endl;
     last_move = m;
     if (use_priors)
-      std::fprintf(stderr, "prior use: board %zu scored %.4fs%s%s; action %zu moves %.4fs\n",
+      std::fprintf(stderr, "prior use: board %zu scored %.4fs%s%s; history %.4fs; action %zu moves %.4fs\n",
                    st.prior_boards, st.prior_s, st.prior_timeout ? " deadline" : "",
-                   st.prior_failed ? " uniform-fallback" : "", priors.action_factors.size(), action_prior_s);
+                   st.prior_failed ? " uniform-fallback" : "", history_prior_s, priors.action_factors.size(), action_prior_s);
     std::fprintf(stderr,
                  "ply %d %s |P|=%zu%s roots J=%zu (kept %zu, ours kept %zu, new %zu) nodes %zu "
                  "infosets %zu exp %zu (fail %zu) depth %d iters %ld %s pmax %.2f v*=%.3f q=%.3f "
