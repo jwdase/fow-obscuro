@@ -1,5 +1,9 @@
 # fow-obscuro
 
+Optional learned priors now run natively in C++: see
+[model integration and packaging](bot/PRIORS.md). The baseline remains available
+without model flags; model-enabled archives are produced explicitly.
+
 A Fog-of-War (FoW) chess bot for the MIT 6.7980 challenge, built on **basic
 Obscuro-style subgame solving** (Zhang & Sandholm, *General search techniques without
 common knowledge for imperfect-information games, and application to superhuman Fog of

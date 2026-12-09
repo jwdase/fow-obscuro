@@ -138,14 +138,14 @@ struct BoardPrior::Impl {
   std::array<int, 64> anchor_tokens{};
   int color = 0, steps = 0;
   void prepare() {
-    const auto& w = get(ts, "history_encoder.weight_ih_l0", {G, 544});
-    const auto& obs = get(ts, "observation_embedding.weight", {14, 8});
+    const auto w = get(ts, "history_encoder.weight_ih_l0", {G, 544});
+    const auto obs = get(ts, "observation_embedding.weight", {14, 8});
     observation.resize(64 * 14 * G);
     for (int s = 0; s < 64; ++s) {
       auto f = fold(w, 544, G, s * 8, obs, 14, 8);
       std::copy(f.begin(), f.end(), observation.begin() + s * 14 * G);
     }
-    const auto& squares = get(ts, "square_embedding.weight", {65, 8});
+    const auto squares = get(ts, "square_embedding.weight", {65, 8});
     source = fold(w, 544, G, 512, squares, 65, 8);
     destination = fold(w, 544, G, 520, squares, 65, 8);
     promotion = fold(w, 544, G, 528, get(ts, "promotion_embedding.weight", {5, 8}), 5, 8);
@@ -155,9 +155,9 @@ struct BoardPrior::Impl {
     get(ts, "query.weight", {H, H}); get(ts, "query.bias", {H});
     get(ts, "board_encoder.2.weight", {H, B}); get(ts, "board_encoder.2.bias", {H});
     get(ts, "board_bias.weight", {1, H}); get(ts, "board_bias.bias", {1});
-    const auto& bw = get(ts, "board_encoder.0.weight", {B, 512});
-    const auto& be = get(ts, "board_embedding.weight", {13, 8});
-    const auto& bb = get(ts, "board_encoder.0.bias", {B});
+    const auto bw = get(ts, "board_encoder.0.weight", {B, 512});
+    const auto be = get(ts, "board_embedding.weight", {13, 8});
+    const auto bb = get(ts, "board_encoder.0.bias", {B});
     std::copy(bb.begin(), bb.end(), empty_base.begin());
     board_terms.resize(64 * 13 * B);
     for (int s = 0; s < 64; ++s) {
@@ -210,7 +210,7 @@ void BoardPrior::observe(const std::string& observation, Move move) {
   if (!impl_) throw std::runtime_error("board prior not loaded");
   auto& p = *impl_;
   const auto obs = tokens(observation, true);
-  const auto& b = get(p.ts, "history_encoder.bias_ih_l0", {G});
+  const auto b = get(p.ts, "history_encoder.bias_ih_l0", {G});
   std::array<float, G> input, recurrent;
   std::copy(b.begin(), b.end(), input.begin());
   for (int s = 0; s < 64; ++s) add(input.data(), p.observation.data() + (s * 14 + obs[s]) * G, G);
@@ -253,8 +253,8 @@ struct ActionPrior::Impl {
   std::vector<float> observation, side;
   std::array<int, 65536> ids;
   void prepare() {
-    const auto& w = get(ts, "network.0.weight", {A, 1040});
-    const auto& e = get(ts, "observation_embedding.weight", {14, 16});
+    const auto w = get(ts, "network.0.weight", {A, 1040});
+    const auto e = get(ts, "observation_embedding.weight", {14, 16});
     observation.resize(64 * 14 * A);
     for (int s = 0; s < 64; ++s) {
       auto f = fold(w, 1040, A, s * 16, e, 14, 16);
@@ -279,15 +279,15 @@ std::vector<float> ActionPrior::logits(const std::string& observation, int side,
   const auto& p = *impl_;
   const auto obs = tokens(observation, true);
   std::array<float, A> first, second;
-  const auto& bias = get(p.ts, "network.0.bias", {A});
+  const auto bias = get(p.ts, "network.0.bias", {A});
   std::copy(bias.begin(), bias.end(), first.begin());
   for (int s = 0; s < 64; ++s) add(first.data(), p.observation.data() + (s * 14 + obs[s]) * A, A);
   add(first.data(), p.side.data() + side * A, A);
   for (float& value : first) value = std::max(0.0f, value);
   linear(get(p.ts, "network.3.weight", {A, A}), get(p.ts, "network.3.bias", {A}), first.data(), second.data(), A, A);
   for (float& value : second) value = std::max(0.0f, value);
-  const auto& w = get(p.ts, "network.6.weight", {4208, A});
-  const auto& b = get(p.ts, "network.6.bias", {4208});
+  const auto w = get(p.ts, "network.6.weight", {4208, A});
+  const auto b = get(p.ts, "network.6.bias", {4208});
   std::vector<float> result;
   for (int i = 0; i < moves.n; ++i) {
     const int id = p.ids[moves.m[i]];

@@ -330,7 +330,7 @@ int main(int argc, char** argv) {
     }
   }
   if (board_prior || action_prior)
-    std::fprintf(stderr, "priors: belief mix %.3f T %.2f pool %zu; action mix %.3f T %.2f; native CPU; %.0f%% setup budget cap\n",
+    std::fprintf(stderr, "priors: belief mix %.3f T %.2f pool %zu; action mix %.3f T %.2f; native CPU; %.0f%% search budget cap\n",
                  board_prior ? opt.belief_mix : 0, opt.belief_temperature, opt.prior_pool,
                  action_prior ? opt.action_mix : 0, opt.action_temperature, 100 * opt.prior_budget_fraction);
 
@@ -419,7 +419,7 @@ int main(int argc, char** argv) {
       Obs o;
       parse_obs(s, o);
       const uint64_t oh = obs_hash(o);
-      if (board_prior && opt.belief_mix > 0) {
+      if (board_prior && opt.belief_mix > 0 && opt.prior_budget_fraction > 0) {
         const double started = now_s();
         const bool previous_ours = observations > 0 && (observations - 1) % 2 == us;
         try { board_prior->observe(s, previous_ours ? last_move : NO_MOVE); }
