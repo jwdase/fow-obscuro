@@ -26,7 +26,7 @@ shape-checked, float32, little-endian and protected by CRC32.
 | `--belief-prior-mix` | 0.25 | Learned share in the hypothesis-proposal mixture |
 | `--belief-prior-temperature` | 1.0 | Temperature over proposed distinct board scores |
 | `--belief-prior-pool` | 1024 | Maximum uniformly proposed states per setup |
-| `--prior-budget-fraction` | 0.10 | Maximum share of remaining search budget for proposal scoring, at most 0.25 |
+| `--prior-budget-fraction` | 0.10 | Scoring deadline as a share of remaining search budget, at most 0.25 |
 | `--action-prior-mix` | 0.10 | Learned share of the root exploration prior |
 | `--action-prior-temperature` | 2.0 | Soften action probabilities before mixing |
 
@@ -64,8 +64,9 @@ runs once per turn. It does not replace CFR regrets/strategies, select the final
 move directly, or guide other infosets or the opponent. Existing legality checks,
 purification and fallback remain active.
 
-All inference is charged to the move budget. Proposal scoring stops at its
-deadline, leaving the uniform tail available. History updates and action scoring
+All inference is charged to the move budget. The proposal-scoring deadline is
+checked between candidates; the last score and ordering cleanup can slightly
+overrun that fraction. Unscored states remain available. History and action scoring
 are deducted before assigning remaining search time. `prior use:` stderr lines
 report scoring, history and action time; protocol stdout is unchanged. Invalid
 requested models fail before `ready`. Runtime inference errors disable that
@@ -104,3 +105,30 @@ For arena ablations, use the same binary, clocks, evaluator and opponents:
 neither model, board only, action only, both. A packaged model-enabled bot can
 be disabled with both zero-mixture flags. Include inference overhead in total
 thinking time. These integration checks do not establish an Elo improvement.
+
+## Verification of the first integration
+
+Full integration job **3366776** completed in 5m47s. It checked the existing CFR
+equilibria and root-only action-prior isolation, four belief-tracking games,
+and 2,260 rule-reference positions / 77,223 moves with no failures. Twelve short
+referee games passed: default, zero-mixture, board-only, action-only, combined,
+and the unpacked/rebuilt model-enabled archive, each playing both colors.
+The tests checked actual model activation and absence of protocol/model errors.
+The 0.08s smoke search budget and 160-ply limit are for integration, not Elo.
+
+Final verification job **3366855** tested source revision `c557e29` with
+`-Wall -Wextra -Werror`: no compiler warnings, all three standalone native-protocol
+tests passed, and the source archive rebuilt offline in **20.9 seconds**.
+Native/PyTorch parity covered 606 commands over six real observation histories:
+maximum absolute differences were 1.95e-6 for board scores, 2.87e-6 for policy
+logits and 1.44e-6 for the history query. These checks include both colors,
+underpromotions, history reset, duplicate-placement state variants, deadline
+fallback, uniform floors and corrupted/wrong-type model rejection.
+
+The verified archive is `dist/fow-priors.zip`, about **5.96 MiB** compressed.
+Its source, models, entry point and offline build checks passed the archive
+validator. SHA-256:
+`09b6e0dc169aa9be22e820490ea5afece4de13252d22e108377494e48df50095`.
+Local Git-ignored evidence is in `data/native-integration-3366776/` and
+`data/native-final-3366855/`. The later documentation-only update does not change
+the verified C++ implementation or models. Nothing has been uploaded.
